@@ -38,6 +38,7 @@ export const Start = z.strictObject({
 const mutation = { id: z.uuid(), revision: z.number().int().min(1) }
 export const Action = z.discriminatedUnion('op', [
   Start,
+  z.strictObject({ ...mutation, op: z.literal('inspect'), spec: Artifact.omit({ acceptance: true }) }),
   z.strictObject({ op: z.literal('save'), entry: Entry }),
   z.strictObject({ ...mutation, op: z.literal('spec'), artifact: Artifact }),
   z.strictObject({ ...mutation, op: z.literal('implementation'), mr: z.number().int().positive(), red: Red, coverage: Coverage }),
@@ -49,10 +50,15 @@ export const Action = z.discriminatedUnion('op', [
 ])
 export type Action = z.infer<typeof Action>
 
-const Dispatch = z.strictObject({ request: z.uuid(), actor: label, role: Key, roleVersion: z.string().min(1).max(120), task: notes, link: z.url().optional() })
+const Dispatch = z.strictObject({ request: z.uuid(), actor: label, role: Key,
+  roleVersion: z.string().min(1).max(120), task: z.string().trim().min(1).max(8000), link: z.url().optional() })
 export const Run = z.strictObject({
   id: z.uuid(), request: z.uuid(), revision: z.number().int().positive(), project: Key,
   title: label, issue: label, creator: label, phase: Phase, base: Commit,
+  binding: z.strictObject({
+    gitlabProject: z.number().int().positive(), branch: label, profile: label.optional(),
+    junit: z.boolean(),
+  }).optional(),
   team: Entry.refine((entry): entry is Team => entry.kind === 'team'),
   scenario: Entry.refine((entry): entry is Scenario => entry.kind === 'scenario'),
   roleRevisions: z.record(Key, z.number().int().min(1)),
@@ -66,8 +72,9 @@ export const Run = z.strictObject({
 })
 export type Run = z.infer<typeof Run>
 export const Access = z.strictObject({
-  user: label, configure: z.boolean(),
-  projects: z.array(z.strictObject({ id: Key, name: label, develop: z.boolean(), approve: z.boolean(), review: z.boolean() })),
+  user: label, jiraUser: label.optional(), configure: z.boolean(),
+  projects: z.array(z.strictObject({ id: Key, name: label, gitlabProject: z.number().int().positive().optional(),
+    develop: z.boolean(), approve: z.boolean(), review: z.boolean() })),
 })
 export type Access = z.infer<typeof Access>
 export const Dashboard = z.strictObject({

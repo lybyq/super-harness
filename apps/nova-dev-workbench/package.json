@@ -16,8 +16,8 @@
     },
     "./package.json": "./package.json",
     "./superagent-bridge": {
-      "default": "./lib/superagent-bridge.js",
-      "types": "./lib/superagent-bridge.d.ts"
+      "types": "./lib/superagent-bridge.d.ts",
+      "default": "./lib/superagent-bridge.js"
     }
   },
   "files": [

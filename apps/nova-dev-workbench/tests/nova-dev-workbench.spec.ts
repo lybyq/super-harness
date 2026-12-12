@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWorkbench, Fault, type Entry, type Hub, type Run } from '../src/hub.ts'
+import { createWorkbench, intranetHub, Fault, type Entry, type Hub, type Run } from '../src/hub.ts'
 import { endpointPath, versionHeader, wireVersion } from '../src/protocol.ts'
 import { dispatchToSuperAgent } from '../src/superagent-bridge.ts'
 
@@ -25,6 +25,8 @@ const spec = { change: 'deliver', capability: 'workbench', commit: base, accepta
 const rights = (user: string) => [{ id: 'nova', name: 'Nova', develop: user === 'dev', approve: user === 'admin', review: user !== 'guest' }]
 
 function setup() {
+  let reported = 'dedup'
+  let delta = '#### Scenario: 重复事件只建一单\r\n'
   let sha = head
   let merged = false
   let shouldFail = true
@@ -61,18 +63,21 @@ function setup() {
     calls.push(path)
     if (path.startsWith('repository/commits/')) return Response.json({ id: base })
     if (path.startsWith('repository/files/'))
-      return Response.json({ blob_id: base, content: Buffer.from('#### Scenario: 重复事件只建一单\r\n').toString('base64'), encoding: 'base64' })
+      return Response.json({ blob_id: base, content: Buffer.from(delta).toString('base64'), encoding: 'base64' })
     if (path === 'repository/merge_base') return Response.json({ id: red })
     if (path === 'merge_requests/24') return Response.json({
-      sha, target_branch: 'main', state: merged ? 'merged' : 'opened', source_project_id: 5, target_project_id: 5,
+      author: { username: 'dev' }, sha, target_branch: 'main', state: merged ? 'merged' : 'opened', source_project_id: 5, target_project_id: 5,
       merge_commit_sha: merged ? merge : null, head_pipeline: { id: 9, sha, status: 'success' },
     })
     if (path === 'jobs/1') return Response.json({ id: 1, name: 'unit', status: 'failed', failure_reason: 'script_failure', commit: { id: red }, pipeline: { id: 8 } })
     if (path === 'jobs/2') return Response.json({ id: 2, name: 'unit', status: 'success', commit: { id: sha }, pipeline: { id: 9 } })
+    if (path === 'pipelines/8/test_report' || path === 'pipelines/9/test_report')
+      return Response.json({ test_suites: [{ test_cases: [{ name: reported, status: path.includes('/8/') ? 'failed' : 'success' }] }] })
     if (path === 'pipelines/9/jobs') return Response.json([{ name: 'unit', status: 'success' }])
     return new Response(null, { status: 404 })
   }))
-  return { hub, dispatch, stored, calls, setHead: () => { sha = newer }, merge: () => { merged = true } }
+  return { hub, dispatch, stored, calls, report: (name: string) => { reported = name },
+    changeSpec: (text: string) => { delta = text }, setHead: () => { sha = newer }, merge: () => { merged = true } }
 }
 const request = (user: string, body?: object) => new Request(target, {
   method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + user, [versionHeader]: wireVersion, 'content-type': 'application/json' },
@@ -143,6 +148,102 @@ describe('研发工作台', () => {
       service = createWorkbench({ file: database, hub: fixture.hub })
       expect((await (await service.fetch(request('admin'))).json()).runs[0]).toEqual(finished)
       expect((await (await service.fetch(request('outsider'))).json()).runs).toEqual([])
+    } finally { service.close() }
+  })
+
+  it('按服务器账号和项目交集授权，撤销后拒绝旧请求，接入登录后停用名单令牌', async () => {
+    const { hub } = setup()
+    const token = randomUUID()
+    const member = {
+      gitlab: { user: 'dev' }, jira: { user: 'jira-dev' },
+      tokenSha256: createHash('sha256').update(token).digest('hex'),
+      projects: ['nova', 'hidden'].map(id => ({ id, develop: true, approve: false, review: true })),
+    }
+    const git = { gitlabApi: 'https://git.internal/api/v4', token: 'project-token', gitlabProject: 5, branch: 'main', requiredJobs: ['unit'] }
+    const project = { id: 'nova', name: 'Nova', git, center: 'https://work.internal/nova-center', proxyToken: 'proxy' }
+    const listed = [project]
+    const options = { ...hub, members: async () => [member], projects: async () => listed }
+    const adapter = intranetHub(options)
+    const service = createWorkbench({ file: ':memory:', hub: adapter })
+    try {
+      expect((await service.fetch(request('dev'))).status).toBe(401)
+      const dashboard = await (await service.fetch(request(token))).json()
+      expect(dashboard.access).toMatchObject({ user: 'dev', jiraUser: 'jira-dev', projects: [{ id: 'nova', gitlabProject: 5 }] })
+      expect(JSON.stringify(dashboard)).not.toContain(member.tokenSha256)
+      expect((await service.fetch(request(token, { ...create(), project: 'hidden' }))).status).toBe(403)
+      const run = await runOf(await service.fetch(request(token, create())))
+      expect(run.creator).toBe('dev')
+      const loggedIn = intranetHub({ ...options, authenticate: async () => ({ source: 'jira', user: 'jira-dev' }) })
+      expect(await loggedIn.access(request('login'))).toEqual(dashboard.access)
+      const denied = intranetHub({ ...options, authenticate: async () => undefined })
+      expect(await denied.access(request(token))).toBeUndefined()
+      const duplicate = intranetHub({ ...options, members: async () => [member, member] })
+      await expect(duplicate.access(request(token))).rejects.toMatchObject({ code: 'configuration' })
+      listed.length = 0
+      expect((await service.fetch(request(token, payload('dispatch', run)))).status).toBe(403)
+      expect((await (await service.fetch(request(token))).json()).runs).toEqual([])
+    } finally { service.close() }
+  })
+
+  it('预览排除代码示例，审批拒绝遗漏、重复和预览后变化的场景', async () => {
+    const fixture = setup()
+    const service = createWorkbench({ file: ':memory:', hub: fixture.hub })
+    try {
+      const run = await runOf(await service.fetch(request('dev', create())))
+      const { acceptance, ...fields } = spec
+      const preview = payload('inspect', run, { spec: fields })
+      expect((await service.fetch(request('dev', preview))).status).toBe(403)
+      fixture.changeSpec(['~~~', '#### Scenario: 示例', '~~~', '#### Scenario: 重复事件只建一单'].join('\n'))
+      expect(await (await service.fetch(request('admin', preview))).json()).toEqual({ preview: spec })
+      expect((await (await service.fetch(request('dev'))).json()).runs).toEqual([run])
+      for (const title of ['补发通知', acceptance[0]]) {
+        fixture.changeSpec('#### Scenario: 重复事件只建一单\n#### Scenario: ' + title)
+        const response = await service.fetch(request('admin', payload('spec', run, { artifact: spec })))
+        expect(await response.json()).toEqual({ error: 'spec_invalid' })
+      }
+    } finally { service.close() }
+  })
+
+  it('核对红绿流水线中的实际用例，评审派单包含场景、画像和测试证据', async () => {
+    const fixture = setup()
+    const project = await fixture.hub.project({ user: 'dev', configure: false, projects: [] }, 'nova')
+    if (!project) throw new Error('Missing fixture')
+    fixture.hub.project = async () => ({ ...project, junit: true, profile: 'orders@3' })
+    const service = createWorkbench({ file: ':memory:', hub: fixture.hub })
+    try {
+      const run = await runOf(await service.fetch(request('dev', create())))
+      const approved = await runOf(await service.fetch(request('admin', payload('spec', run, { artifact: spec }))))
+      const submit = payload('implementation', approved, {
+        mr: 24, red: { job: 1, reason: 'reproduced' },
+        coverage: [{ scenario: spec.acceptance[0], test: 'dedup', job: 2 }],
+      })
+      fixture.report('wrong')
+      expect(await (await service.fetch(request('dev', submit))).json()).toEqual({ error: 'test_report' })
+      fixture.report('dedup')
+      const review = await runOf(await service.fetch(request('dev', submit)))
+      expect((await service.fetch(request('dev', payload('dispatch', review)))).status).toBe(403)
+      expect((await service.fetch(request('reviewer', payload('dispatch', review)))).status).toBe(502)
+      const task = fixture.dispatch.mock.calls[0]?.[2].task
+      for (const phrase of ['orders@3', 'gstack', '重复事件只建一单', 'dedup', '核对 MR', 'reproduced'])
+        expect(task).toContain(phrase)
+      fixture.hub.project = async () => ({ ...project, gitlabProject: 72 })
+      const pending = (await (await service.fetch(request('dev'))).json()).runs[0]
+      expect((await service.fetch(request('reviewer', payload('dispatch', pending)))).status).toBe(409)
+      expect(fixture.dispatch).toHaveBeenCalledTimes(1)
+    } finally { service.close() }
+  })
+
+  it('单独评审 MR 时阻止 GitLab 作者自行派单和签字', async () => {
+    const fixture = setup()
+    const hub = fixture.hub
+    hub.access = async () => ({ user: 'dev', jiraUser: 'dev-jira', configure: false, projects: rights('dev') })
+    hub.catalog = async () => catalog().map(row => row.kind === 'scenario' ? { ...row, mode: 'review' } : row)
+    const service = createWorkbench({ file: ':memory:', hub })
+    try {
+      const run = await runOf(await service.fetch(request('dev', { ...create(), mr: 24 })))
+      for (const action of [payload('dispatch', run), payload('review', run, { note: 'ok' })])
+        expect(await (await service.fetch(request('dev', action))).json()).toEqual({ error: 'self_review' })
+      expect(fixture.dispatch).not.toHaveBeenCalled()
     } finally { service.close() }
   })
 

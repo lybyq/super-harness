@@ -1,4 +1,6 @@
 /** AI Hub 挂载的研发服务。Hub 提供用户、权限、模板目录与项目绑定。 */
+import { assignment } from './assignment.ts'
+import { stageRole, workflow } from './workflow.ts'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
@@ -6,6 +8,7 @@ import { Access, Action, Dashboard, Entry, Run, endpointPath, maxBody, versionHe
 import { GitLab, type Project } from './gitlab.ts'
 import { Fault, headers, readJson } from './transport.ts'
 
+export { intranetHub, type IntranetOptions } from './intranet.ts'
 export { endpointPath, Fault }
 export type { Access, Action, Entry, Run } from './protocol.ts'
 export type { Project } from './gitlab.ts'
@@ -17,7 +20,14 @@ export interface Hub {
   capabilities(access: Access): Promise<Dashboard['capabilities']>
   save(access: Access, entry: Entry): Promise<void>
   project(access: Access, id: string): Promise<Project | undefined>
-  dispatch(access: Access, project: string, task: { request: string; role: string; roleVersion: string; task: string }, signal: AbortSignal): Promise<string>
+  dispatch(access: Access, project: string,
+    task: { request: string; role: string; roleVersion: string; task: string }, signal: AbortSignal): Promise<string>
+}
+
+function checkReviewer(access: Access, author?: { username: string }) {
+  if (!access.jiraUser) return
+  if (!author) throw new Fault('platform', 502)
+  if (author.username.toLowerCase() === access.user.toLowerCase()) throw new Fault('self_review', 403)
 }
 
 function forbid(): never { throw new Fault('permission', 403) }
@@ -64,7 +74,7 @@ class Runs {
   }
 
   list(project: string) {
-    return this.#db.prepare('SELECT document FROM nova_dev_runs_v1 WHERE project=? ORDER BY rowid DESC LIMIT 50')
+    return this.#db.prepare("SELECT document FROM nova_dev_runs_v1 WHERE project=? ORDER BY json_extract(document, '$.history[#-1].at') DESC, rowid DESC LIMIT 50")
       .all(project).flatMap(row => this.#decode(row) ?? [])
   }
 
@@ -112,13 +122,14 @@ export function createWorkbench(options: { file: string; hub: Hub }) {
     const run: Run = {
       id: randomUUID(), request: input.request, revision: 1, creator: access.user,
       project: input.project, title: input.title, issue: input.issue, base: await git.base(),
-      team, scenario, phase: scenario.mode === 'feature' ? 'spec' : scenario.mode === 'fix' ? 'implement' : 'review',
+      team, scenario, phase: workflow(scenario.mode)[0],
+      binding: git.binding,
       roleRevisions: Object.fromEntries(catalog.filter(entry => entry.kind === 'role' && entry.published &&
         [team.specRole, team.implementRole, team.reviewRole].includes(entry.id)).map(role => [role.id, role.revision])),
       mr, head: head?.sha, history: [],
     }
     append(run, access.user, 'start')
-    runs.insert(run)
+    runs.insert(Run.parse(run))
     const saved = runs.byRequest(input, access.user)
     if (!saved || saved.team.id !== run.team.id || saved.title !== run.title || saved.issue !== run.issue ||
       (run.scenario.mode === 'review' && saved.mr !== run.mr)) conflict()
@@ -127,8 +138,8 @@ export function createWorkbench(options: { file: string; hub: Hub }) {
 
   async function mutate(access: Access, input: Exclude<Action, { op: 'save' }>, signal: AbortSignal) {
     const run = input.op === 'start' ? undefined : runs.get(input.id)
-    if (input.op !== 'start' && !run) throw new Fault('missing', 404)
-    const projectId = input.op === 'start' ? input.project : run!.project
+    const projectId = input.op === 'start' ? input.project : run?.project
+    if (!projectId) throw new Fault('missing', 404)
     const rights = access.projects.find(item => item.id === projectId)
     if (!rights) forbid()
     if (input.op === 'start' ? !rights.develop : !rights.develop && !rights.approve && !rights.review) forbid()
@@ -136,31 +147,37 @@ export function createWorkbench(options: { file: string; hub: Hub }) {
     if (!project) throw new Fault('configuration', 503)
     const git = new GitLab(project, signal)
     if (input.op === 'start') return start(access, input, git)
-    const current = run!
+    if (!run) throw new Fault('missing', 404)
+    const current = run
     if (current.revision !== input.revision || current.phase === 'done' || current.phase === 'cancelled') conflict()
+    if (current.binding && (current.binding.gitlabProject !== project.gitlabProject ||
+      current.binding.branch !== project.branch || current.binding.profile !== project.profile ||
+      current.binding.junit !== (project.junit === true)))
+      throw new Fault('project_changed', 409)
     const { phase } = current
     switch (input.op) {
       case 'dispatch': {
-        const role = ({ spec: current.team.specRole, implement: current.team.implementRole, review: current.team.reviewRole } as const)
-        const selected = phase === 'spec' || phase === 'implement' || phase === 'review' ? role[phase] : undefined
+        const selected = stageRole(current.team, phase)
         if (!selected || (phase === 'review' ? !rights.review : !rights.develop)) forbid()
+        if (phase === 'review' && current.implementationBy === access.user) forbid()
         if (current.dispatch?.link) return current
+        if (phase === 'review' && current.mr) {
+          const mr = await git.mr(current.mr)
+          if (mr.state !== 'opened' || mr.sha !== current.head) throw new Fault('head_changed', 409)
+          checkReviewer(access, mr.author)
+        }
         const catalog = z.array(Entry).parse(await hub.catalog(access))
         const active = catalog.find(entry => entry.kind === 'role' && entry.id === selected && entry.published &&
           entry.revision === current.roleRevisions[selected])
-        if (!active || active.kind !== 'role' || !active.runtimeVersion) throw new Fault('role_changed', 409)
+        if (!active || active.kind !== 'role' || !active.runtimeVersion ||
+          (current.dispatch && current.dispatch.roleVersion !== active.runtimeVersion)) throw new Fault('role_changed', 409)
         if (current.dispatch && current.dispatch.actor !== access.user) forbid()
+        validatePublication(active, catalog, await hub.capabilities(access))
         if (!current.dispatch) {
-          const instruction = phase === 'spec' ? '编写 OpenSpec 变更并提交规格评审。' :
-            phase === 'implement' ? '依据已确认规格或故障复现执行红、绿、重构。登记 CI 任务与用例对应关系。' :
-              '独立检查规格一致性、关联测试及最新 MR。报告阻塞问题和复验要求。'
-          const spec = current.artifact
-            ? `OpenSpec: openspec/changes/${current.artifact.change} @ ${current.artifact.commit}\n${current.artifact.acceptance.join('\n')}` : ''
-          current.dispatch = { request: randomUUID(), actor: access.user, role: selected, roleVersion: active.runtimeVersion, task: [
-            `Nova ${current.id}\n${instruction}`,
-            `仓库 ${projectId} · 基线 ${current.base} · 需求 ${current.issue}\n${current.title}`,
-            current.mr ? `MR !${current.mr} @ ${current.head}` : '', spec, current.scenario.instructions,
-          ].filter(Boolean).join('\n\n').slice(0, 4000).trim() }
+          current.dispatch = {
+            request: randomUUID(), actor: access.user, role: selected,
+            roleVersion: active.runtimeVersion, task: assignment(current, active),
+          }
           append(current, access.user, 'dispatch_pending')
           runs.update(current, input.revision)
         }
@@ -176,10 +193,18 @@ export function createWorkbench(options: { file: string; hub: Hub }) {
         append(current, access.user, 'dispatch', link)
         return runs.update(current, current.revision)
       }
+      case 'inspect': {
+        if (!rights.approve) forbid()
+        if (phase !== 'spec') conflict()
+        const result = await git.specification(input.spec)
+        return { ...current, artifact: { ...input.spec, acceptance: result.headings } }
+      }
       case 'spec': {
         if (!rights.approve) forbid()
         if (phase !== 'spec') conflict()
-        await git.specification(input.artifact)
+        const { headings } = await git.specification(input.artifact)
+        if (headings.length !== input.artifact.acceptance.length ||
+          headings.some(title => !input.artifact.acceptance.includes(title))) throw new Fault('spec_invalid', 422)
         current.artifact = input.artifact
         current.specBy = access.user
         current.phase = 'implement'
@@ -204,6 +229,7 @@ export function createWorkbench(options: { file: string; hub: Hub }) {
         if (phase !== 'review' || !current.mr) conflict()
         const mr = await git.mr(current.mr)
         if (mr.state !== 'opened' || mr.sha !== current.head) throw new Fault('head_changed', 409)
+        checkReviewer(access, mr.author)
         await git.pipeline(mr)
         current.reviewBy = access.user
         current.reviewNote = input.note
@@ -247,7 +273,7 @@ export function createWorkbench(options: { file: string; hub: Hub }) {
         current.phase = 'cancelled'
         break
     }
-    if (current.dispatch && !current.dispatch.link && input.op !== 'cancel') throw new Fault('dispatch_unknown', 409)
+    if (current.dispatch && !current.dispatch.link) throw new Fault('dispatch_unknown', 409)
     current.dispatch = undefined
     append(current, access.user, input.op, 'note' in input ? input.note : undefined)
     return runs.update(current, input.revision)
@@ -262,7 +288,10 @@ export function createWorkbench(options: { file: string; hub: Hub }) {
       const access = Access.parse(caller)
       if (request.method === 'GET') {
         const [catalog, capabilities] = await Promise.all([hub.catalog(access), hub.capabilities(access)])
-        const visible = access.projects.flatMap(project => runs.list(project.id)).slice(0, 50)
+        const visible = access.projects.flatMap(project => runs.list(project.id).filter(run =>
+          !project.gitlabProject || !run.binding || project.gitlabProject === run.binding.gitlabProject))
+          .sort((a, b) => (b.history.at(-1)?.at ?? '').localeCompare(a.history.at(-1)?.at ?? ''))
+          .slice(0, 50)
         return Response.json(Dashboard.parse({ access, catalog, capabilities, runs: visible }), { headers: responseHeaders })
       }
       if (request.method !== 'POST') throw new Fault('method', 405)
@@ -275,6 +304,7 @@ export function createWorkbench(options: { file: string; hub: Hub }) {
         return Response.json({ saved: true }, { headers: responseHeaders })
       }
       const result = await mutate(access, input, request.signal)
+      if (input.op === 'inspect') return Response.json({ preview: result.artifact }, { headers: responseHeaders })
       return Response.json({ run: result }, { headers: responseHeaders })
     } catch (error) {
       const fault = error instanceof Fault ? error : error instanceof z.ZodError ? new Fault('invalid', 400) : new Fault('internal', 500)

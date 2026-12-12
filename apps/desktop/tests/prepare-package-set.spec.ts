@@ -115,3 +115,11 @@ describe('desktop package-set selection', () => {
     }
   })
 })
+
+it('rc.5 的桌面运行包必须包含企业 Super Agent', () => {
+  const dsh = '@deepseek-ai/dsh', host = '@deepseek-ai/dsh-desktop-host', agent = '@nova-cbb/dsh-superagent-intranet'
+  const packages = new Map([[dsh, packed(dsh, { version: '0.2.1-rc.5' })], [host, packed(host)]])
+  expect(() => selectDesktopPackageClosure(packages)).toThrow(agent)
+  packages.set(agent, packed(agent))
+  expect(selectDesktopPackageClosure(packages).map(item => item.manifest.name)).toContain(agent)
+})

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write nova/superagent-integration/README.md
+/nova-super-agent-integration-lab:
+  en: 80a669950d85933e
+  zh: d246ca4f32a75964
+/nova-super-agent-integration-lab/summary:
+  en: d274535ebdcb0033
+  zh: d52c29c342591e13
+/nova-super-agent-integration-lab/table-of-contents:
+  en: baacd65a9cac94d7
+  zh: a75f483aac928f42
+/nova-super-agent-integration-lab/run-the-lab:
+  en: 5de7dc8673698694
+  zh: cc89b0c66e793110
+/nova-super-agent-integration-lab/read-the-code:
+  en: 4a1fd2ace3a2dae6
+  zh: d9cd316cc1205d7a
+/nova-super-agent-integration-lab/production-work:
+  en: 82d92274a047fc9d
+  zh: b8b142f026113300
+/nova-super-agent-integration-lab/dev-note:
+  en: d100c583f7a3e243
+  zh: 9170cdf82edd8601

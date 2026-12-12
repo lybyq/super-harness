@@ -7,6 +7,9 @@ packages:
   - native/system/packages/*
   # Product assemblies over the package tier; apps/cli owns the `dsh` bin.
   - apps/*
+  # rc.5 插件使用独立锁文件，不能从 alpha.2 工作区解析同名 peer。
+  - '!apps/nova-superagent-intranet'
+  - '!apps/nova-dev-workbench'
   # Private package owning repository-level benchmark dependencies.
   - benchmarks
   - website

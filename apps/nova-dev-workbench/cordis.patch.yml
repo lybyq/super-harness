@@ -1,0 +1,6 @@
+- insert:
+    - id: nova-dev-workbench
+      name: '@nova-cbb/dsh-dev-workbench'
+      config:
+        endpoint: !!js process.env.NOVA_DEV_WORKBENCH_URL || ''
+        tokenEnv: NOVA_DEV_WORKBENCH_USER_TOKEN

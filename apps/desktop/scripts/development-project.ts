@@ -12,6 +12,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { SUPERAGENT_HOST_VERSION, SUPERAGENT_PACKAGE } from '../src/nova-superagent-release.ts'
 import { dirname, join } from 'node:path'
 import { createDevelopmentProjectMetadata } from '../src/project-manager.ts'
 import type { DesktopRelease } from '../src/release.ts'
@@ -152,6 +153,14 @@ export function prepareDevelopmentProject(options: DevelopmentProjectOptions): s
     ...mirrorDependencyLinks(options.dependencyDir, destinationModules),
     ...mirrorWorkspaceDependencies([options.cliDir, options.hostDir], destinationModules),
   ]
+  if (options.release.version === SUPERAGENT_HOST_VERSION) {
+    const source = join(options.cliDir, '..', 'nova-superagent-intranet')
+    if (!existsSync(join(source, 'lib/index.js'))) throw new Error('Build apps/nova-superagent-intranet before launching Desktop')
+    const destination = join(destinationModules, SUPERAGENT_PACKAGE)
+    mkdirSync(dirname(destination), { recursive: true })
+    linkDirectory(source, destination)
+    names.push(SUPERAGENT_PACKAGE)
+  }
   const dshLink = join(destinationModules, '@deepseek-ai', 'dsh')
   removeOwnedPath(dshLink)
   linkDirectory(options.cliDir, dshLink)

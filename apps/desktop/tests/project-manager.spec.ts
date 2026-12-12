@@ -330,3 +330,21 @@ describe('desktop link-backend projections', () => {
     expect(existsSync(join(target, 'package.json'))).toBe(true)
   })
 })
+
+it('在 rc.5 首次启动和受管升级中加载 Super Agent 一次，保留后续禁用决定', async () => {
+  const { manager } = setup()
+  await manager.applyRelease()
+  const path = join(manager.paths.profile, 'package.json')
+  const read = () => JSON.parse(readFileSync(path, 'utf8'))
+  const name = '@nova-cbb/dsh-superagent-intranet'
+  expect(read().dsh.profile.bundles).not.toContain(name)
+  runtimeFixture(manager.runtime.dsh, '0.2.1-rc.5')
+  await manager.applyRelease()
+  await manager.applyRelease()
+  const migrated = read()
+  expect(migrated.dsh.profile.bundles.filter((entry: string) => entry === name)).toHaveLength(1)
+  migrated.dsh.profile.bundles = migrated.dsh.profile.bundles.filter((entry: string) => entry !== name)
+  writeFileSync(path, JSON.stringify(migrated))
+  await manager.applyRelease()
+  expect(read().dsh.profile.bundles).not.toContain(name)
+})

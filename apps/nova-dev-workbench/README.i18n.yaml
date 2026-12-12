@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write apps/nova-dev-workbench/README.md
+/:
+  en: 4d3e3e25f4b2d6f4
+  zh: e0747b1ac0664b3a
+/nova-development-workbench:
+  en: c2c0493df5e640e2
+  zh: fbdfe3e598ebdbb3
+/nova-development-workbench/summary:
+  en: af6f37a241b35d8d
+  zh: 253d0ffdd0126385
+/nova-development-workbench/integration:
+  en: 5a67bee96e327331
+  zh: c3f2fa203303c7c0

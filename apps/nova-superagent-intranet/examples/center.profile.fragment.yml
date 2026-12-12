@@ -1,0 +1,23 @@
+# 加入现有 Web Profile 的 dsh-superagent.config.nova。服务器绑定 127.0.0.1，员工通过登录网关进入。
+center:
+  origin: 'https://nova-project.example.internal'
+  proxyTokenEnv: NOVA_CENTER_PROXY_TOKEN
+  members: ['zhangsan', 'lisi']
+  approvers: ['lisi']
+  targetBranch: main
+  actions: [git-commit, git-mr, git-review, git-approve, jira-transition, jira-assign, wiki-append]
+mentionDispatch: work-item
+# 如已启用 Nova 企业插件及 rc.5 智能体团队，且该 Profile 已保存对应模板，可取消以下注释。
+# applyRoles: true
+# scenarios:
+#   - { id: release, name: 发布核对, templateId: release-team }
+# defaultScenario: release
+# 蓝信原生接入。url 指向本单位蓝信开放平台 v1 根地址。
+# lanxin:
+#   url: 'https://lanxin.example.internal/v1'
+#   webhookEnv: NOVA_LX_SIGN_TOKEN
+#   groups: ['group-open-id']
+#   robotIds: []
+#   mention: '@nova'
+#   reply: panel
+#   native: {appId: 'your-app-id', orgId: 'your-org-id', aesKeyEnv: NOVA_LX_AES_KEY, appSecretEnv: NOVA_LX_APP_SECRET}

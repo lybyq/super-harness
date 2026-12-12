@@ -1,0 +1,34 @@
+# 合并到现有 Profile 的 cordis.patch.yml。已有相同 id 时修改该条的 config。
+- id: dsh-superagent
+  config:
+    stateDir: 'D:/NovaSuperAgent/state'
+    nova:
+      repository: 'team/project'
+      agentName: 'nova-agent'
+      hub:
+        url: 'https://nova-hub.example.internal/api/v1'
+        tokenEnv: NOVA_HUB_TOKEN
+      # 已有 Nova 企业 Host 插件与对应的角色应用权限时启用。
+      applyRoles: false
+      # 填角色获准使用的实际工具注册名。MCP 和插件工具按此范围与角色权限取交集。
+      workerToolNames: []
+      gitlab:
+        url: 'https://gitlab.example.internal/api/v4'
+        projects: [12]
+        tokenEnv: NOVA_SA_GITLAB_TOKEN
+        webhookEnv: NOVA_SA_GITLAB_HOOK_TOKEN
+        mention: '@nova'
+        robotIds: ['9001']
+        reply: panel
+      jira:
+        url: 'https://jira.example.internal/rest/api/2'
+        projects: [NOVA]
+        tokenEnv: NOVA_SA_JIRA_TOKEN
+        webhookEnv: NOVA_SA_JIRA_HOOK_TOKEN
+        mention: '@nova'
+        robotIds: ['jira-bot-key']
+        reply: panel
+      wiki:
+        url: 'https://wiki.example.internal/confluence/rest/api'
+        spaces: [DEV]
+        tokenEnv: NOVA_SA_WIKI_TOKEN

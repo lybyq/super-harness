@@ -28,6 +28,8 @@ import { tarballFiles } from '../../../scripts/release/tarball.ts'
 import { resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { NOVA_ENTERPRISE_PACKAGE, NOVA_ENTERPRISE_RUNTIME_FILES } from '../src/nova-community.ts'
 
+import { SUPERAGENT_HOST_VERSION, SUPERAGENT_PACKAGE } from '../src/nova-superagent-release.ts'
+
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 const ROOT_PACKAGES = [DSH_PACKAGE, DESKTOP_HOST_PACKAGE] as const
 const APP_ROOT = resolve(import.meta.dirname, '..')
@@ -85,6 +87,7 @@ export function selectDesktopPackageClosure(
     if (!available.has(name)) throw new Error(`desktop package set: packed inputs omit ${name}`)
     visit(name)
   }
+  if (available.get(DSH_PACKAGE)?.manifest.version === SUPERAGENT_HOST_VERSION) visit(SUPERAGENT_PACKAGE)
   return [...selected.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([, packed]) => packed)
 }
 

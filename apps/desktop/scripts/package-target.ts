@@ -1,5 +1,6 @@
 /** Build one release target with matching Electron and dsh architecture. */
 
+import { SUPERAGENT_HOST_VERSION } from '../src/nova-superagent-release.ts'
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
@@ -470,6 +471,10 @@ export async function packageTarget(
   await execute([
     '--dir', 'apps/nova-enterprise', 'pack', '--pack-destination', buildPaths.packedDsh,
   ], buildEnv, REPOSITORY_ROOT)
+  if (packageVersion(join(REPOSITORY_ROOT, 'apps/cli/package.json'), 'CLI') === SUPERAGENT_HOST_VERSION) {
+    await execute(['--dir', 'apps/nova-superagent-intranet', 'run', 'build'], buildEnv, REPOSITORY_ROOT)
+    await execute(['--dir', 'apps/nova-superagent-intranet', 'pack', '--pack-destination', buildPaths.packedDsh], buildEnv, REPOSITORY_ROOT)
+  }
   await execute(['run', 'release:pack', '--family', 'vendor', '--out', buildPaths.packedVendor, ...packArguments], buildEnv, REPOSITORY_ROOT)
   rmSync(buildPaths.packedLandlock, { recursive: true, force: true })
   mkdirSync(buildPaths.packedLandlock, { recursive: true })

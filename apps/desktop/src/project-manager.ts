@@ -28,6 +28,14 @@ import {
   initProfile, PROFILE_TEMPLATES, removeLinkProjections, sanitizeProfile, type ProfileTemplate,
 } from '@deepseek-ai/dsh-app-boot'
 
+import { SUPERAGENT_HOST_VERSION, SUPERAGENT_PACKAGE } from './nova-superagent-release.ts'
+
+function desktopBundles(version: string): string[] {
+  const bundles = [...NOVA_DESKTOP_BUNDLES]
+  if (version === SUPERAGENT_HOST_VERSION) bundles.push(SUPERAGENT_PACKAGE)
+  return bundles
+}
+
 const PROJECT_NAME = '@deepseek-ai/dsh-desktop-runtime'
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
@@ -85,10 +93,11 @@ export class DesktopProjectManager {
   async applyRelease(): Promise<void> {
     await this.withLock(async () => {
       // Validation only: an unreadable or mismatched runtime descriptor stops preparation before the Host starts.
-      readDesktopRuntime(this.runtime.dsh)
+      const { release } = readDesktopRuntime(this.runtime.dsh)
       migrateProfileSettings(this.paths.profile)
-      createPluginProfile(this.paths.profile)
+      createPluginProfile(this.paths.profile, desktopBundles(release.version))
       await reconcileNovaContextBundle(this.paths.profile)
+      if (release.version === SUPERAGENT_HOST_VERSION) await reconcileNovaSuperagent(this.paths.profile)
       removeLinkProjections(this.paths.profile)
     })
   }
@@ -142,7 +151,7 @@ export function createRuntimeProjectMetadata(projectDir: string, release: Deskto
     private: true,
     version: '0.0.0',
     dependencies: desktopCorePackageOverrides(packageSet),
-    dsh: { profile: { bundles: [...NOVA_DESKTOP_BUNDLES] } },
+    dsh: { profile: { bundles: desktopBundles(release.version) } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(
@@ -167,7 +176,7 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
       [DSH_PACKAGE]: release.version,
       [DESKTOP_HOST_PACKAGE]: release.version,
     },
-    dsh: { profile: { bundles: [...NOVA_DESKTOP_BUNDLES] } },
+    dsh: { profile: { bundles: desktopBundles(release.version) } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
@@ -203,4 +212,16 @@ export async function reconcileNovaContextBundle(projectDir: string): Promise<bo
   if (!bundles.includes(NOVA_CONTEXT_PACKAGE)) bundles.splice(bundles.indexOf(DESKTOP_HOST_PACKAGE), 0, NOVA_CONTEXT_PACKAGE)
   await writeFileAtomic(path, `${JSON.stringify({ ...manifest, novaContextReconciled: true }, null, 2)}\n`, { mode: 0o600 })
   return true
+}
+
+/** 持锁升级受管桌面 Profile，保留自定义层和用户之后的禁用选择。 */
+async function reconcileNovaSuperagent(projectDir: string): Promise<void> {
+  const path = join(projectDir, 'package.json')
+  const manifest = JSON.parse(readFileSync(path, 'utf8'))
+  const bundles = manifest.dsh?.profile?.bundles
+  if (manifest.novaSuperagentRc5 || !Array.isArray(bundles) ||
+      !bundles.includes(NOVA_COMMUNITY_PACKAGE) || !bundles.includes(DESKTOP_HOST_PACKAGE)) return
+  if (!bundles.includes(SUPERAGENT_PACKAGE)) bundles.push(SUPERAGENT_PACKAGE)
+  manifest.novaSuperagentRc5 = true
+  await writeFileAtomic(path, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 })
 }

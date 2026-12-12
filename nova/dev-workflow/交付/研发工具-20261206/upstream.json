@@ -1,0 +1,29 @@
+[
+  {
+    "scope": "全部已跟踪源码",
+    "name": "OpenSpec",
+    "commit": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+    "sha256": "54b79b2631555e08ee00d6fb70f7da5947b244c7c822fff53e704232e042bc54",
+    "url": "https://github.com/Fission-AI/OpenSpec",
+    "zip": "OpenSpec-2.3.0-source.zip",
+    "version": "v2.3.0"
+  },
+  {
+    "scope": "全部已跟踪源码",
+    "name": "Superpowers",
+    "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+    "sha256": "3d62e26fb0ae1a23476757e102dd96b74e112997f88e144e11e437f00e27f0f0",
+    "url": "https://github.com/obra/superpowers",
+    "zip": "superpowers-7.0.2-source.zip",
+    "version": "v7.0.2"
+  },
+  {
+    "scope": "研发工作台选集 plan-eng-review, plan-design-review, review, qa-only",
+    "name": "gstack",
+    "commit": "5a0f2a3f69db9f9da6bdc092d9631d7f2afbcd1b",
+    "sha256": "583e09c40ea00b48edc99b3885b828b0e61a86de4988bd24c47a9496b0307dd4",
+    "url": "https://github.com/garrytan/gstack",
+    "zip": "gstack-1.109.0.0-review-qa-source.zip",
+    "version": "v1.109.0.0"
+  }
+]

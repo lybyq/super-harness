@@ -1,0 +1,68 @@
+{
+  "repository": "https://github.com/deepseek-ai/dsh-superagent-prototype",
+  "revision": "6337fc823ce20251c8de8085948165c81aaa701e",
+  "license": "MIT",
+  "core_modified": false,
+  "files": [
+    {
+      "path": "assignments.ts",
+      "sha256": "c44a47f723d24bf64617c1b9add5abae12b0dfdb4471a52dea413f278a6c926f"
+    },
+    {
+      "path": "engine.ts",
+      "sha256": "7ddfe9171552fb71cda074681adb8ed98da203c830bffb5b4dbb05e2f5c01bc0"
+    },
+    {
+      "path": "errors.ts",
+      "sha256": "0760583ab26762f0d980dc0ae6002bafbc81dc3f63f45cc153671fcdf3b1b6d8"
+    },
+    {
+      "path": "evals.ts",
+      "sha256": "4260b2f67c44f618b2d89b390b2e2a05f79e3909cc108c37e3be12bd823e96cf"
+    },
+    {
+      "path": "ids.ts",
+      "sha256": "08e14fc4c2da38f64391000c32b3a26118dc6c669172c68963e31c17f310a06d"
+    },
+    {
+      "path": "index.ts",
+      "sha256": "fbd33ac903867a29d7ce161e63894f9e6f8b0af584c88635fc14d0791544b12b"
+    },
+    {
+      "path": "intake.ts",
+      "sha256": "bf8b7c9db11aaef6c9e11424d6efdb8d3e4bc6606edb7e2d54670176769116e4"
+    },
+    {
+      "path": "memory.ts",
+      "sha256": "e4bd55cd8300ac2930cad997ecb37ddab05ee32a653e1bf7cfe72ca022d8da4b"
+    },
+    {
+      "path": "model.ts",
+      "sha256": "ab2c0aba2d0574f0e4b16f6ff039f06624c74d37b88301420ac2b9355d45d92c"
+    },
+    {
+      "path": "part.ts",
+      "sha256": "0f94a385628876bf25d54cea1bfaccf4ccc25378faac28075b3ffe5ff604d483"
+    },
+    {
+      "path": "ports.ts",
+      "sha256": "c394de0f691078e1d84e0b643c62bd0af00eb379e7822dd7e75497909d5986fc"
+    },
+    {
+      "path": "reasons.ts",
+      "sha256": "7bebfee6a78b92320e03e9296168127d9ccec82fa5189aab4f5bfe0f778e5880"
+    },
+    {
+      "path": "replies.ts",
+      "sha256": "b060b4e619c1f1ebe1b835420f620c01b7e52e1dae3c046a1a830585b60aeb07"
+    },
+    {
+      "path": "stage.ts",
+      "sha256": "a3aababd5c25f3b13532d0cd0f1fa56df8e352b87161039a8c57613178922b79"
+    },
+    {
+      "path": "tickets.ts",
+      "sha256": "f0da3de9038e23a711f535432a1e1863b702d4e6115b4cedc665ec2055ee6d83"
+    }
+  ]
+}
